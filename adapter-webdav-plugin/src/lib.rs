@@ -16,6 +16,7 @@
 
 use std::os::raw::{c_char, c_void};
 
+use adapter_webdav::{WebDavCredentials, WebDavSyncAdapter};
 use base64::Engine as _;
 use plugin_sdk::plugin_core::abi::OpenInstanceResult;
 use plugin_sdk::plugin_core::ffi::PluginCallResult;
@@ -25,7 +26,6 @@ use plugin_sdk::{
     PluginInstance,
 };
 use serde::Deserialize;
-use sync_adapter_webdav::{WebDavCredentials, WebDavSyncAdapter};
 use sync_core::{DeviceCursor, LogFile, LogFileName, MetaJson, Snapshot, SyncAdapter};
 
 plugin_sdk::sync_dispatch_helpers!(WebDavSyncAdapter);

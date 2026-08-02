@@ -1,5 +1,5 @@
 [package]
-name = "sync-adapter-webdav-plugin"
+name = "adapter-webdav-plugin"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,7 +13,7 @@ crate-type = ["rlib"]
 
 [dependencies]
 plugin-sdk.workspace = true
-sync-adapter-webdav = { path = "../sync-adapter-webdav" }
+adapter-webdav = { path = "../adapter-webdav" }
 sync-core.workspace = true
 
 serde.workspace = true

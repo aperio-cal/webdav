@@ -1,5 +1,5 @@
 [package]
-name = "sync-adapter-webdav"
+name = "adapter-webdav"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

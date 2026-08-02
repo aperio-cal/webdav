@@ -1,5 +1,5 @@
 [package]
-name = "sync-adapter-webdav-cdylib"
+name = "adapter-webdav-cdylib"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,7 +13,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 plugin-sdk.workspace = true
-sync-adapter-webdav-plugin = { path = "../sync-adapter-webdav-plugin" }
+adapter-webdav-plugin = { path = "../adapter-webdav-plugin" }
 
 [lints]
 workspace = true
