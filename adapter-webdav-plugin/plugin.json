@@ -49,7 +49,7 @@
   },
   "strings": {
     "en": {
-      "account.password.hint": "Optional, and only meaningful together with a username. Sent as HTTP Basic authentication, so use an https address. Prefer an app password where the provider offers one (Nextcloud: Settings, Security). Stored only in your operating system's credential store.",
+      "account.password.hint": "Optional, and only meaningful together with a username. Sent as HTTP Basic authentication, so use an https address. Prefer an app password where the provider offers one (Nextcloud: Settings, Security). Aperio keeps it apart from the account database.",
       "account.password.label": "Password",
       "account.url.hint": "Full URL of the folder Aperio syncs into, for example https://cloud.example.com/remote.php/dav/files/anna/aperio/. That folder must already exist; Aperio creates only its own subfolders inside it.",
       "account.url.label": "Folder URL",
@@ -59,7 +59,7 @@
       "kind.webdav.short": "WebDAV"
     },
     "de": {
-      "account.password.hint": "Optional und nur zusammen mit einem Benutzernamen sinnvoll. Wird als HTTP-Basic-Authentifizierung gesendet, also eine https-Adresse verwenden. Wo der Anbieter App-Passwörter kennt, eines davon nehmen (Nextcloud: Einstellungen, Sicherheit). Das Passwort wird nur im Anmeldeinformations-Manager des Betriebssystems gespeichert.",
+      "account.password.hint": "Optional und nur zusammen mit einem Benutzernamen sinnvoll. Wird als HTTP-Basic-Authentifizierung gesendet, also eine https-Adresse verwenden. Wo der Anbieter App-Passwörter kennt, eines davon nehmen (Nextcloud: Einstellungen, Sicherheit). Aperio bewahrt das Passwort getrennt von der Kontodatenbank auf.",
       "account.password.label": "Passwort",
       "account.url.hint": "Vollständige URL des Ordners, in den Aperio synchronisiert, etwa https://cloud.example.com/remote.php/dav/files/anna/aperio/. Dieser Ordner muss bereits existieren; Aperio legt darin nur seine eigenen Unterordner an.",
       "account.url.label": "Ordner-URL",

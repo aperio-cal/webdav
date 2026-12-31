@@ -16,7 +16,7 @@ dependencies = [
 
 [[package]]
 name = "adapter-webdav"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "async-trait",
  "base64",
@@ -33,7 +33,7 @@ dependencies = [
 
 [[package]]
 name = "adapter-webdav-plugin"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "adapter-checks",
  "adapter-webdav",
