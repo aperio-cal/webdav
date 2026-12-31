@@ -3,7 +3,7 @@ resolver = "2"
 members = ["adapter-webdav", "adapter-webdav-plugin"]
 
 [workspace.package]
-version = "0.3.1"
+version = "0.3.2"
 edition = "2021"
 rust-version = "1.90"
 authors = ["Aperio Contributors"]
