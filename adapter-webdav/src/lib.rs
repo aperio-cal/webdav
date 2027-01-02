@@ -200,6 +200,32 @@ impl WebDavSyncAdapter {
     /// GET a resource. Returns `Ok(Some(bytes))` on 200, `Ok(None)`
     /// on 404, `Err` on anything else.
     async fn get_bytes(&self, relative: &str) -> SyncResult<Option<Vec<u8>>> {
+        let Some(resp) = self.get(relative).await? else {
+            return Ok(None);
+        };
+        let bytes = resp.bytes().await.map_err(network_err)?;
+        Ok(Some(bytes.to_vec()))
+    }
+
+    /// [`Self::get_bytes`] for a log file. One that breaks off twice while the server answers is
+    /// at fault itself.
+    async fn get_log(&self, relative: &str) -> SyncResult<Option<Vec<u8>>> {
+        let Some(resp) = self.get(relative).await? else {
+            return Ok(None);
+        };
+        if let Ok(bytes) = resp.bytes().await {
+            return Ok(Some(bytes.to_vec()));
+        }
+        let Some(resp) = self.get(relative).await? else {
+            return Ok(None);
+        };
+        let broken = |err| SyncError::protocol(full_chain(&err));
+        let bytes = resp.bytes().await.map_err(broken)?;
+        Ok(Some(bytes.to_vec()))
+    }
+
+    /// The server's answer to a GET, before its body; none on 404.
+    async fn get(&self, relative: &str) -> SyncResult<Option<reqwest::Response>> {
         let url = self.url_for(relative)?;
         let resp = self
             .request(Method::GET, url.clone())
@@ -213,8 +239,7 @@ impl WebDavSyncAdapter {
         if !status.is_success() {
             return Err(http_err(status, &url));
         }
-        let bytes = resp.bytes().await.map_err(network_err)?;
-        Ok(Some(bytes.to_vec()))
+        Ok(Some(resp))
     }
 
     /// PUT a resource. Idempotent — the server creates or replaces.
@@ -432,28 +457,17 @@ impl SyncAdapter for WebDavSyncAdapter {
         //    multi-device bursts) used to pay one serial round-trip per
         //    file. The bound stays modest so shy servers (per-connection
         //    caps, rate limits) aren't hammered; the reqwest client's
-        //    keep-alive pool is sized to match. Error semantics as
-        //    before: any failed GET fails the whole fetch (the caller
-        //    serves stale and retries next round).
+        //    keep-alive pool is sized to match. A file the server does
+        //    not give out comes back as unread and holds up no other
+        //    (`LogFile::gathered`).
         use futures::stream::{self, StreamExt};
         const LOG_FETCH_CONCURRENCY: usize = 4;
         let results: Vec<SyncResult<Option<LogFile>>> = stream::iter(wanted)
             .map(|name| async move {
                 let relative = format!("log/{}", name.to_filename());
-                match self.get_bytes(&relative).await? {
-                    Some(bytes) => Ok(Some(LogFile { name, bytes })),
-                    None => {
-                        // Listed but missing: probably deleted by the
-                        // compactor in the gap between PROPFIND and GET.
-                        // Skip silently — the next round picks up an
-                        // updated listing.
-                        debug!(
-                            path = %relative,
-                            "log listed by PROPFIND but no longer present on GET",
-                        );
-                        Ok(None)
-                    }
-                }
+                // None where it was listed and is gone: probably deleted by
+                // the compactor in the gap between PROPFIND and GET.
+                LogFile::gathered(name, self.get_log(&relative).await)
             })
             .buffer_unordered(LOG_FETCH_CONCURRENCY)
             .collect()
@@ -555,17 +569,9 @@ fn full_chain(err: &dyn std::error::Error) -> String {
     parts.join(": ")
 }
 
-/// Translate an HTTP status code into the right `SyncError`
-/// flavour. 401/403 → Auth; 404 stays usable as `NotFound`; 5xx →
-/// Network; anything else → Internal.
+/// Whatever the server answers but what was asked for.
 fn http_err(status: StatusCode, url: &Url) -> SyncError {
-    let msg = format!("{} for {url}", status);
-    match status.as_u16() {
-        401 | 403 => SyncError::auth(msg),
-        404 => SyncError::not_found(msg),
-        500..=599 => SyncError::network(msg),
-        _ => SyncError::internal(msg),
-    }
+    SyncError::of_http(status.as_u16(), format!("{status} for {url}"))
 }
 
 /// Minimal percent-decode for hrefs. Returns `None` on a malformed
@@ -630,10 +636,7 @@ mod tests {
         for i in 0..3 {
             let name = LogFileName::new(ts, sync_core::DeviceId::from_string(format!("dev-{i}")));
             adapter
-                .push_log(&LogFile {
-                    name,
-                    bytes: b"{}".to_vec(),
-                })
+                .push_log(&LogFile::new(name, b"{}".to_vec()))
                 .await
                 .expect("push_log succeeds against the mock");
         }
@@ -700,32 +703,77 @@ mod tests {
         assert_eq!(percent_decode("bad%2").as_deref(), None);
     }
 
-    #[test]
-    fn http_err_maps_401_to_auth() {
-        let url = Url::parse("https://example.com/").unwrap();
-        let err = http_err(StatusCode::UNAUTHORIZED, &url);
-        assert!(matches!(err, SyncError::Auth(_)));
+    /// One file the server does not give out, or breaks off, holds up none of the others. A
+    /// server that lets nobody in does.
+    #[tokio::test]
+    async fn a_file_the_server_keeps_holds_up_no_other() {
+        let mut server = mockito::Server::new_async().await;
+        let name = |device: &str| {
+            LogFileName::new(
+                chrono::Utc::now(),
+                sync_core::DeviceId::from_string(device.into()),
+            )
+        };
+        let [read, kept, failing, gone] = ["dev-a", "dev-b", "dev-c", "dev-d"].map(name);
+        let broken = name("dev-e");
+        let hrefs = [&read, &kept, &failing, &gone, &broken].map(|name| {
+            let href = format!("/log/{}", name.to_filename());
+            format!("<d:response><d:href>{href}</d:href></d:response>")
+        });
+        let listing = format!(
+            "<?xml version=\"1.0\"?><d:multistatus xmlns:d=\"DAV:\">{}</d:multistatus>",
+            hrefs.concat()
+        );
+        server
+            .mock("PROPFIND", "/log/")
+            .with_status(207)
+            .with_body(listing)
+            .create_async()
+            .await;
+        let of = |name: &LogFileName| format!("/log/{}", name.to_filename());
+        for (name, status) in [(&read, 200), (&kept, 403), (&failing, 500), (&gone, 404)] {
+            server
+                .mock("GET", of(name).as_str())
+                .with_status(status)
+                .with_body("{}")
+                .create_async()
+                .await;
+        }
+        // Asked for twice before it is given up.
+        let broken_off = server
+            .mock("GET", of(&broken).as_str())
+            .with_chunked_body(|_| Err(std::io::Error::other("gone")))
+            .expect(2)
+            .create_async()
+            .await;
+        let adapter = WebDavSyncAdapter::new(
+            &format!("{}/", server.url()),
+            WebDavCredentials::basic("u", "p"),
+        )
+        .unwrap();
+        let mut logs = adapter
+            .fetch_new_logs(&DeviceCursor::epoch())
+            .await
+            .expect("the others come");
+        logs.sort_by_key(|log| log.name.to_filename());
+        let of_device = |device: &str| logs.iter().find(|it| it.name.device_id.as_str() == device);
+        assert_eq!(logs.len(), 4);
+        broken_off.assert_async().await;
+        assert_eq!(of_device("dev-a").unwrap().bytes, b"{}");
+        for device in ["dev-b", "dev-c", "dev-e"] {
+            let why = of_device(device).unwrap().unread.as_ref();
+            assert!(why.is_some(), "{device}");
+        }
+
+        server
+            .mock("GET", of(&kept).as_str())
+            .with_status(401)
+            .create_async()
+            .await;
+        let refused = adapter.fetch_new_logs(&DeviceCursor::epoch()).await;
+        assert!(matches!(refused, Err(SyncError::Auth(_))), "{refused:?}");
     }
 
-    #[test]
-    fn http_err_maps_404_to_not_found() {
-        let url = Url::parse("https://example.com/").unwrap();
-        let err = http_err(StatusCode::NOT_FOUND, &url);
-        assert!(matches!(err, SyncError::NotFound(_)));
-    }
-
-    #[test]
-    fn http_err_maps_5xx_to_network() {
-        let url = Url::parse("https://example.com/").unwrap();
-        let err = http_err(StatusCode::INTERNAL_SERVER_ERROR, &url);
-        assert!(matches!(err, SyncError::Network(_)));
-    }
-
-    /// The source-chain walker is what turns the bare reqwest
-    /// "error sending request for url (…)" into something the
-    /// user can actually debug from. Verify it flattens a
-    /// hand-built chain in order, deduplicates adjacent
-    /// duplicates, and survives a leaf with no source.
     #[test]
     fn full_chain_flattens_source_chain() {
         use std::error::Error as StdError;
